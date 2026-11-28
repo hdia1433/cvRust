@@ -1,5 +1,5 @@
-use crate::{errors::CompilerError::{ErrorNodeFound, ExpectedBasicValue, ExpectedNode, ExpectedPointerValue}, parser::ast::{Type, nodes::{Conversion, Function, GlobalScope, Node, VariableAccess, VariableDeclaration, binaryOperation::{BinaryOperation, Op as BinOp}, unaryOperation::{Op as UnOp, UnaryOperation}}}};
-use inkwell::{FloatPredicate, IntPredicate, builder::Builder, context::Context, module::Module, values::{BasicValue, BasicValueEnum, FunctionValue, IntValue, PointerValue}};
+use crate::{errors::CompilerError::{ErrorNodeFound, ExpectedBasicValue, ExpectedNode, ExpectedPointerValue, NoNElement}, parser::ast::{Type, nodes::{Conversion, Function, literal::LiteralType, GlobalScope, Node, VariableAccess, VariableDeclaration, binaryOperation::{BinaryOperation, Op as BinOp}, unaryOperation::{Op as UnOp, UnaryOperation}}}};
+use inkwell::{FloatPredicate, IntPredicate, builder::Builder, context::Context, module::Module, types::BasicType, values::{ArrayValue, BasicValue, BasicValueEnum, FunctionValue, IntValue, PointerValue}};
 use std::collections::HashMap;
 use anyhow::{Ok, Result as AResult};
 
@@ -97,7 +97,14 @@ impl<'a> IRGenerator<'a>
             Node::VariableAccess(varAccess) => Ok(Some(self.translateVarAccess(varAccess)?.as_basic_value_enum())),
             Node::BinaryOperation(binaryOp) => self.translateBinaryOp(binaryOp),
             Node::Conversion(conversion) => Ok(Some(self.translateConversion(conversion)?)),
-            Node::Literal(literal) => Ok(Some(literal.getValue().intoBasicValue(&self.context, &self.builder)?)),
+            Node::Literal(literal) => if let LiteralType::Array(values) = literal.getValue()
+            {
+                Ok(Some(self.translateArrayLiteral(values)?.into()))
+            }
+            else
+            {
+                Ok(Some(literal.getValue().intoBasicValue(&self.context, &self.builder)?))
+            },
             Node::UnaryOperation(unaryOp) => Ok(Some(self.translateUnaryOp(unaryOp)?)),
             Node::Error => panic!("Error node found")
         }
@@ -131,7 +138,14 @@ impl<'a> IRGenerator<'a>
                 Ok(value)
             },
             Node::Conversion(conversion) => self.translateConversion(conversion),
-            Node::Literal(literal) => Ok(literal.getValue().intoBasicValue(self.context, &self.builder)?),
+            Node::Literal(literal) => if let LiteralType::Array(values) = literal.getValue()
+            {
+                Ok(self.translateArrayLiteral(values)?.into())
+            }
+            else
+            {
+                Ok(literal.getValue().intoBasicValue(&self.context, &self.builder)?)
+            },
             Node::UnaryOperation(unaryOp) =>
             {
                 let mut value:BasicValueEnum = self.translateUnaryOp(unaryOp)?;
@@ -299,6 +313,19 @@ impl<'a> IRGenerator<'a>
             },
             _ => panic!("Invalid conversion")
         }
+    }
+
+    fn translateArrayLiteral(&mut self, values: &Vec<Node>) -> AResult<ArrayValue<'a>>
+    {
+        let mut arr: ArrayValue = values.first().ok_or(NoNElement(0))?.getType().varType(self.context).array_type(values.len() as u32).get_undef();
+
+        for i in 0..values.len()
+        {
+            let value:BasicValueEnum = self.translateNodeToValue(&values[i])?;
+            arr = self.builder.build_insert_value(arr, value, i as u32, "Insert")?.into_array_value();
+        }
+
+        Ok(arr)
     }
 }
 

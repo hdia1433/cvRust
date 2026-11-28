@@ -12,5 +12,7 @@ pub enum CompilerError
     #[error("A pointer value was expected, but one wasn't provided")]
     ExpectedPointerValue,
     #[error("Expected {0} node")]
-    ExpectedNode(String)
+    ExpectedNode(String),
+    #[error("There was no value at the index {0}")]
+    NoNElement(i32),
 }
